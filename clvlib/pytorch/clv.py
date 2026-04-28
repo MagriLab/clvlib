@@ -6,8 +6,7 @@ Tensor = torch.Tensor
 
 def _normalize(C: Tensor) -> tuple[Tensor, Tensor]:
     D = torch.linalg.norm(C, dim=0)
-    safe_D = torch.where(D == 0, torch.ones_like(D), D)
-    return C / safe_D.unsqueeze(0), D
+    return C / D.unsqueeze(0), D
 
 
 def _ginelli(Q: Tensor, R: Tensor) -> tuple[Tensor, Tensor]:

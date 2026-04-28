@@ -5,9 +5,7 @@ from tqdm.auto import tqdm
 
 def _normalize(C: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     D = np.linalg.norm(C, axis=0)
-    safe_D = D.copy()
-    safe_D[safe_D == 0] = 1.0
-    return C / safe_D[np.newaxis, :], D
+    return C / D[np.newaxis, :], D
 
 
 def _ginelli(Q: np.ndarray, R: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
