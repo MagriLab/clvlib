@@ -21,7 +21,7 @@ def _ginelli(Q: np.ndarray, R: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
     for i in tqdm(range(n_time - 2, -1, -1), leave=False):
         C = scipy.linalg.solve_triangular(
-            R[i], C, lower=False, overwrite_b=True, check_finite=False
+            R[i + 1], C, lower=False, overwrite_b=True, check_finite=False
         )
         C, D = _normalize(C)
         V[i] = Q[i] @ C

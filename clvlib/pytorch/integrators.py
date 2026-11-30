@@ -28,6 +28,13 @@ def _resolve_n_lyap(n_lyap: Union[int, None], n: int) -> int:
     return n_lyap
 
 
+def _validate_time_grid(t: Tensor) -> None:
+    if t.is_complex() or not torch.isfinite(t).all():
+        raise ValueError("t must contain finite real timestamps.")
+    if (t[1:] <= t[:-1]).any():
+        raise ValueError("t must be strictly increasing.")
+
+
 def _lyap_int(
     f: Callable,
     Df: Callable,
@@ -37,7 +44,7 @@ def _lyap_int(
     *args,
     n_lyap: Union[int, None],
 ) -> Tuple[Tensor, Tensor, Tensor, Tensor]:
-    dt = float((t[1] - t[0]).item())
+    times = t.tolist()
     nt = t.numel()
     n = trajectory.shape[1]
     m = _resolve_n_lyap(n_lyap, n)
@@ -55,12 +62,13 @@ def _lyap_int(
     log_sums = torch.zeros(m, dtype=dtype, device=device)
 
     for i in tqdm(range(nt - 1), leave=False):
-        _, Q = stepper(f, Df, float(t[i].item()), trajectory[i], Q, dt, *args)
+        dt = float(times[i + 1] - times[i])
+        _, Q = stepper(f, Df, float(times[i]), trajectory[i], Q, dt, *args)
         Q, R = _qr(Q)
         Q_history[i + 1] = Q
         R_history[i + 1] = R
         log_sums = log_sums + torch.log(torch.abs(torch.diagonal(R)))
-        LE_history[i + 1] = log_sums / ((i + 1) * dt)
+        LE_history[i + 1] = log_sums / float(times[i + 1] - times[0])
 
     return LE_history[-1], LE_history, Q_history, R_history
 
@@ -75,7 +83,7 @@ def _lyap_int_k_step(
     *args,
     n_lyap: Union[int, None],
 ) -> Tuple[Tensor, Tensor, Tensor, Tensor]:
-    dt = float((t[1] - t[0]).item())
+    times = t.tolist()
     nt = t.numel()
     n = trajectory.shape[1]
     m = _resolve_n_lyap(n_lyap, n)
@@ -96,13 +104,14 @@ def _lyap_int_k_step(
 
     j = 0
     for i in tqdm(range(nt - 1), leave=False):
-        _, Q = stepper(f, Df, float(t[i].item()), trajectory[i], Q, dt, *args)
+        dt = float(times[i + 1] - times[i])
+        _, Q = stepper(f, Df, float(times[i]), trajectory[i], Q, dt, *args)
         if (i + 1) % k_step == 0:
             Q, R = _qr(Q)
             Q_history[j + 1] = Q
             R_history[j + 1] = R
             log_sums = log_sums + torch.log(torch.abs(torch.diagonal(R)))
-            LE_history[j + 1] = log_sums / ((j + 1) * k_step * dt)
+            LE_history[j + 1] = log_sums / float(times[i + 1] - times[0])
             j += 1
 
     return LE_history[-1], LE_history, Q_history, R_history
@@ -117,7 +126,7 @@ def _lyap_int_from_x0(
     *args,
     n_lyap: Union[int, None],
 ) -> Tuple[Tensor, Tensor, Tensor, Tensor, Tensor]:
-    dt = float((t[1] - t[0]).item())
+    times = t.tolist()
     nt = t.numel()
     n = x0.numel()
     m = _resolve_n_lyap(n_lyap, n)
@@ -140,13 +149,14 @@ def _lyap_int_from_x0(
     log_sums = torch.zeros(m, dtype=dtype, device=device)
 
     for i in tqdm(range(nt - 1), leave=False):
-        x, Q = stepper(f, Df, float(t[i].item()), x, Q, dt, *args)
+        dt = float(times[i + 1] - times[i])
+        x, Q = stepper(f, Df, float(times[i]), x, Q, dt, *args)
         trajectory[i + 1] = x
         Q, R = _qr(Q)
         Q_history[i + 1] = Q
         R_history[i + 1] = R
         log_sums = log_sums + torch.log(torch.abs(torch.diagonal(R)))
-        LE_history[i + 1] = log_sums / ((i + 1) * dt)
+        LE_history[i + 1] = log_sums / float(times[i + 1] - times[0])
 
     return LE_history[-1], LE_history, Q_history, R_history, trajectory
 
@@ -161,7 +171,7 @@ def _lyap_int_k_step_from_x0(
     *args,
     n_lyap: Union[int, None],
 ) -> Tuple[Tensor, Tensor, Tensor, Tensor, Tensor]:
-    dt = float((t[1] - t[0]).item())
+    times = t.tolist()
     nt = t.numel()
     n = x0.numel()
     m = _resolve_n_lyap(n_lyap, n)
@@ -186,14 +196,15 @@ def _lyap_int_k_step_from_x0(
 
     j = 0
     for i in tqdm(range(nt - 1), leave=False):
-        x, Q = stepper(f, Df, float(t[i].item()), x, Q, dt, *args)
+        dt = float(times[i + 1] - times[i])
+        x, Q = stepper(f, Df, float(times[i]), x, Q, dt, *args)
         trajectory[i + 1] = x
         if (i + 1) % k_step == 0:
             Q, R = _qr(Q)
             Q_history[j + 1] = Q
             R_history[j + 1] = R
             log_sums = log_sums + torch.log(torch.abs(torch.diagonal(R)))
-            LE_history[j + 1] = log_sums / ((j + 1) * k_step * dt)
+            LE_history[j + 1] = log_sums / float(times[i + 1] - times[0])
             j += 1
 
     return LE_history[-1], LE_history, Q_history, R_history, trajectory
@@ -213,6 +224,7 @@ def run_variational_integrator(
 
     Returns (LE_final, LE_history, Q_history, R_history).
     """
+    _validate_time_grid(t)
     if k_step > 1:
         return _lyap_int_k_step(
             f,
@@ -241,6 +253,7 @@ def run_state_variational_integrator(
 
     Returns (LE_final, LE_history, Q_history, R_history, trajectory).
     """
+    _validate_time_grid(t)
     if k_step > 1:
         return _lyap_int_k_step_from_x0(
             f,

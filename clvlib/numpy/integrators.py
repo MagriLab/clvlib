@@ -30,6 +30,13 @@ def _resolve_n_lyap(n_lyap: Union[int, None], n: int) -> int:
     return n_lyap
 
 
+def _validate_time_grid(t: np.ndarray) -> None:
+    if np.iscomplexobj(t) or not np.all(np.isfinite(t)):
+        raise ValueError("t must contain finite real timestamps.")
+    if np.any(t[1:] <= t[:-1]):
+        raise ValueError("t must be strictly increasing.")
+
+
 def _lyap_int(
     f: Callable,
     Df: Callable,
@@ -39,7 +46,7 @@ def _lyap_int(
     *args,
     n_lyap: Union[int, None],
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    dt = t[1] - t[0]
+    t_start = t[0].item()
     nt = t.size
     n = trajectory.shape[1]
     m = _resolve_n_lyap(n_lyap, n)
@@ -56,12 +63,13 @@ def _lyap_int(
     log_sums = np.zeros(m, dtype=float)
 
     for i in tqdm(range(nt - 1), leave=False):
+        dt = t[i + 1].item() - t[i].item()
         _, Q = stepper(f, Df, t[i], trajectory[i], Q, dt, *args)
         Q, R = _qr(Q)
         Q_history[i + 1] = Q
         R_history[i + 1] = R
         log_sums += np.log(np.abs(np.diag(R)))
-        LE_history[i + 1] = log_sums / ((i + 1) * dt)
+        LE_history[i + 1] = log_sums / (t[i + 1].item() - t_start)
 
     return LE_history[-1], LE_history, Q_history, R_history
 
@@ -76,7 +84,7 @@ def _lyap_int_k_step(
     *args,
     n_lyap: Union[int, None],
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    dt = t[1] - t[0]
+    t_start = t[0].item()
     nt = t.size
     n = trajectory.shape[1]
     m = _resolve_n_lyap(n_lyap, n)
@@ -95,13 +103,14 @@ def _lyap_int_k_step(
 
     j = 0
     for i in tqdm(range(nt - 1), leave=False):
+        dt = t[i + 1].item() - t[i].item()
         _, Q = stepper(f, Df, t[i], trajectory[i], Q, dt, *args)
         if (i + 1) % k_step == 0:
             Q, R = _qr(Q)
             Q_history[j + 1] = Q
             R_history[j + 1] = R
             log_sums += np.log(np.abs(np.diag(R)))
-            LE_history[j + 1] = log_sums / ((j + 1) * k_step * dt)
+            LE_history[j + 1] = log_sums / (t[i + 1].item() - t_start)
             j += 1
 
     return LE_history[-1], LE_history, Q_history, R_history
@@ -120,7 +129,7 @@ def _lyap_int_from_x0(
 
     Returns (LE_final, LE_history, Q_history, R_history, trajectory).
     """
-    dt = t[1] - t[0]
+    t_start = t[0].item()
     nt = t.size
     n = x0.size
     m = _resolve_n_lyap(n_lyap, n)
@@ -141,13 +150,14 @@ def _lyap_int_from_x0(
     log_sums = np.zeros(m, dtype=float)
 
     for i in tqdm(range(nt - 1), leave=False):
+        dt = t[i + 1].item() - t[i].item()
         x, Q = stepper(f, Df, t[i], x, Q_history[i], dt, *args)
         trajectory[i + 1] = x
         Q, R = _qr(Q)
         Q_history[i + 1] = Q
         R_history[i + 1] = R
         log_sums += np.log(np.abs(np.diag(R)))
-        LE_history[i + 1] = log_sums / ((i + 1) * dt)
+        LE_history[i + 1] = log_sums / (t[i + 1].item() - t_start)
 
     return LE_history[-1], LE_history, Q_history, R_history, trajectory
 
@@ -166,7 +176,7 @@ def _lyap_int_k_step_from_x0(
 
     Returns (LE_final, LE_history, Q_history, R_history, trajectory).
     """
-    dt = t[1] - t[0]
+    t_start = t[0].item()
     nt = t.size
     n = x0.size
     m = _resolve_n_lyap(n_lyap, n)
@@ -189,14 +199,15 @@ def _lyap_int_k_step_from_x0(
 
     j = 0
     for i in tqdm(range(nt - 1), leave=False):
-        x, Q = stepper(f, Df, t[i], x, Q_history[i], dt, *args)
+        dt = t[i + 1].item() - t[i].item()
+        x, Q = stepper(f, Df, t[i], x, Q, dt, *args)
         trajectory[i + 1] = x
         if (i + 1) % k_step == 0:
             Q, R = _qr(Q)
             Q_history[j + 1] = Q
             R_history[j + 1] = R
             log_sums += np.log(np.abs(np.diag(R)))
-            LE_history[j + 1] = log_sums / ((j + 1) * k_step * dt)
+            LE_history[j + 1] = log_sums / (t[i + 1].item() - t_start)
             j += 1
 
     return LE_history[-1], LE_history, Q_history, R_history, trajectory
@@ -216,6 +227,7 @@ def run_variational_integrator(
 
     Returns (LE_final, LE_history, Q_history, R_history).
     """
+    _validate_time_grid(t)
     if k_step > 1:
         return _lyap_int_k_step(
             f,
@@ -244,6 +256,7 @@ def run_state_variational_integrator(
 
     Returns (LE_final, LE_history, Q_history, R_history, trajectory).
     """
+    _validate_time_grid(t)
     if k_step > 1:
         return _lyap_int_k_step_from_x0(
             f,

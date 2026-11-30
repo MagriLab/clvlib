@@ -20,7 +20,7 @@ def _ginelli(Q: Tensor, R: Tensor) -> tuple[Tensor, Tensor]:
     D_history[-1] = 1
 
     for i in tqdm(range(n_time - 2, -1, -1), leave=False):
-        C = torch.linalg.solve_triangular(R[i], C, upper=True)
+        C = torch.linalg.solve_triangular(R[i + 1], C, upper=True)
         C, D = _normalize(C)
         V[i] = Q[i] @ C
         D_history[i] = D
